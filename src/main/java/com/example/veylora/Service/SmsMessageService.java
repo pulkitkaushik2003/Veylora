@@ -29,15 +29,28 @@ public class SmsMessageService {
         if (recipientPhone == null || recipientPhone.isBlank()) {
             throw new IllegalArgumentException("Recipient phone is required");
         }
+        String phone = recipientPhone.trim();
+        if (phone.length() > 20) {
+            throw new IllegalArgumentException("Recipient phone exceeds the allowed length (max 20)");
+        }
         if (messageBody == null || messageBody.isBlank()) {
             throw new IllegalArgumentException("Message body is required");
+        }
+        if (messageBody.length() > 5000) {
+            throw new IllegalArgumentException("Message body exceeds the allowed length (max 5000)");
+        }
+        if (dltTemplateId != null && dltTemplateId.length() > 60) {
+            throw new IllegalArgumentException("DLT template id exceeds the allowed length (max 60)");
+        }
+        if (dltHeader != null && dltHeader.length() > 20) {
+            throw new IllegalArgumentException("DLT header exceeds the allowed length (max 20)");
         }
 
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new IllegalArgumentException("User not found"));
 
         SmsMessage sms = new SmsMessage();
-        sms.setRecipientPhone(recipientPhone);
+        sms.setRecipientPhone(phone);
         sms.setMessageBody(messageBody);
         sms.setDltTemplateId(dltTemplateId);
         sms.setDltHeader(dltHeader);
@@ -76,8 +89,10 @@ public class SmsMessageService {
 
         SmsMessage sms = getMessage(userId, smsId);
         sms.setStatus(status);
-        sms.setProviderMessageId(providerMessageId);
-        sms.setErrorMessage(errorMessage);
+        sms.setProviderMessageId(providerMessageId != null && providerMessageId.length() > 150
+                ? providerMessageId.substring(0, 150) : providerMessageId);
+        sms.setErrorMessage(errorMessage != null && errorMessage.length() > 1000
+                ? errorMessage.substring(0, 1000) : errorMessage);
 
         if (status == SmsMessage.SmsStatus.SENT
                 || status == SmsMessage.SmsStatus.DELIVERED) {

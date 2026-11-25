@@ -19,6 +19,7 @@ import java.util.regex.Pattern;
 public class UserExotelSettingsService {
 
     private static final Pattern PHONE = Pattern.compile("^\\+?[0-9]{6,15}$");
+    private static final Pattern SENDER_ID = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9_-]{1,19}$");
     private static final Pattern ID = Pattern.compile("^[A-Za-z0-9_\\-]{1,100}$");
     private static final Pattern NUMERIC = Pattern.compile("^[0-9]{1,20}$");
     /** The API key and token are sent to this host, so it must really be Exotel. */
@@ -41,8 +42,12 @@ public class UserExotelSettingsService {
         this.repository = repository;
         this.crypto = crypto;
         this.client = client;
+        String defaultHost = ExotelClient.normalizeHost(subdomain);
+        if (!HOST.matcher(defaultHost).matches()) {
+            defaultHost = "api.in.exotel.com";
+        }
         this.defaults = (blank(sid) || blank(key) || blank(token)) ? null
-                : new ExotelClient.Creds(sid.trim(), key.trim(), token.trim(), subdomain.trim(),
+                : new ExotelClient.Creds(sid.trim(), key.trim(), token.trim(), defaultHost,
                         nul(callerId), nul(smsFrom), nul(dltEntityId), nul(appId));
     }
 
@@ -75,16 +80,17 @@ public class UserExotelSettingsService {
     /** Saves the account. The credentials are checked with Exotel first, so wrong ones are never saved. */
     @Transactional
     public View save(Long userId, SaveRequest r) {
+        if (r == null) throw new IllegalArgumentException("Exotel settings are required");
         String sid = clean(r.accountSid());
         String key = clean(r.apiKey());
         if (!ID.matcher(sid).matches()) throw new IllegalArgumentException("Enter your Exotel account SID");
         if (key.isEmpty() || key.length() > 200) throw new IllegalArgumentException("Enter your Exotel API key");
-        String host = blank(r.subdomain()) ? "api.in.exotel.com" : r.subdomain().trim().toLowerCase();
+        String host = blank(r.subdomain()) ? "api.in.exotel.com" : ExotelClient.normalizeHost(r.subdomain());
         if (!HOST.matcher(host).matches()) {
             throw new IllegalArgumentException("Subdomain must be api.in.exotel.com (Mumbai) or api.exotel.com (Singapore)");
         }
         String callerId = optionalPhone(r.callerId(), "Caller ID (ExoPhone)");
-        String smsFrom = optionalPhone(r.smsFrom(), "SMS sender");
+        String smsFrom = optionalSmsSender(r.smsFrom());
         String dlt = clean(r.dltEntityId());
         if (dlt.length() > 60) throw new IllegalArgumentException("DLT entity id is too long");
         String appId = clean(r.defaultAppId());
@@ -121,20 +127,20 @@ public class UserExotelSettingsService {
     }
 
     /** Sends a real SMS from the user's account. In India the text must match an approved DLT template. */
-    public void testSms(Long userId, String to, String body, String dltTemplateId) {
+    public String testSms(Long userId, String to, String body, String dltTemplateId) {
         ExotelClient.Creds c = requireCreds(userId);
         if (blank(c.smsSender())) throw new IllegalArgumentException("Add an SMS sender (or Caller ID) in the Exotel settings first");
         if (blank(body)) throw new IllegalArgumentException("Enter the test message text");
-        client.sendSms(c, phone(to), body, clean(dltTemplateId), "veylora-test");
+        return client.sendSms(c, phone(to), body, clean(dltTemplateId), "veylora-test");
     }
 
     /** Places a real call that runs the default flow (or the given one). */
-    public void testCall(Long userId, String to, String appId) {
+    public String testCall(Long userId, String to, String appId) {
         ExotelClient.Creds c = requireCreds(userId);
         if (blank(c.callerId())) throw new IllegalArgumentException("Add a Caller ID (ExoPhone) in the Exotel settings first");
         String app = blank(appId) ? c.defaultAppId() : appId.trim();
         if (blank(app) || !NUMERIC.matcher(app).matches()) throw new IllegalArgumentException("Enter the Exotel app (flow) id for the test call");
-        client.connectCall(c, phone(to), app, "veylora-test");
+        return client.connectCall(c, phone(to), app, "veylora-test");
     }
 
     private ExotelClient.Creds requireCreds(Long userId) {
@@ -154,6 +160,16 @@ public class UserExotelSettingsService {
         if (p.isEmpty()) return null;
         if (!PHONE.matcher(p).matches()) throw new IllegalArgumentException(label + " must be a phone number");
         return p;
+    }
+
+    /** SMS sender can be an ExoPhone number or an alphanumeric DLT header (e.g. VEYLOR). */
+    private static String optionalSmsSender(String raw) {
+        String trimmed = clean(raw);
+        if (trimmed.isEmpty()) return null;
+        String phoneLike = trimmed.replaceAll("[\\s\\-().]", "");
+        if (PHONE.matcher(phoneLike).matches()) return phoneLike;
+        if (SENDER_ID.matcher(trimmed).matches()) return trimmed;
+        throw new IllegalArgumentException("SMS sender must be a phone number or an alphanumeric DLT sender ID (max 20 characters)");
     }
 
     private static String clean(String s) { return s == null ? "" : s.trim(); }

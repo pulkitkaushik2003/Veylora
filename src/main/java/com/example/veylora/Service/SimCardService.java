@@ -25,6 +25,14 @@ public class SimCardService {
     public SimCard addSimCard(Long userId, Long deviceId,
                               String label, String phoneNumber,
                               String carrier, Integer slotIndex) {
+        return addSimCard(userId, deviceId, label, phoneNumber, carrier, slotIndex, null);
+    }
+
+    @Transactional
+    public SimCard addSimCard(Long userId, Long deviceId,
+                              String label, String phoneNumber,
+                              String carrier, Integer slotIndex,
+                              Integer dailyCallLimit) {
 
         Device device = deviceService.getDevice(userId, deviceId);
 
@@ -32,19 +40,14 @@ public class SimCardService {
             throw new IllegalStateException("Cannot add a SIM to a disabled device");
         }
 
-        if (phoneNumber == null || phoneNumber.isBlank()) {
-            throw new IllegalArgumentException("Phone number is required");
-        }
-
-        if (slotIndex != null && slotIndex < 0) {
-            throw new IllegalArgumentException("SIM slot index cannot be negative");
-        }
+        validateFields(label, phoneNumber, carrier, slotIndex, dailyCallLimit);
 
         SimCard simCard = new SimCard();
         simCard.setLabel(label);
-        simCard.setPhoneNumber(phoneNumber);
+        simCard.setPhoneNumber(phoneNumber.trim());
         simCard.setCarrier(carrier);
         simCard.setSlotIndex(slotIndex);
+        simCard.setDailyCallLimit(dailyCallLimit);
         simCard.setStatus(SimCard.SimStatus.ACTIVE);
         simCard.setDevice(device);
 
@@ -87,19 +90,10 @@ public class SimCardService {
                                  Integer dailyCallLimit) {
         SimCard simCard = getSimCard(userId, deviceId, simCardId);
 
-        if (phoneNumber == null || phoneNumber.isBlank()) {
-            throw new IllegalArgumentException("Phone number is required");
-        }
-
-        if (slotIndex != null && slotIndex < 0) {
-            throw new IllegalArgumentException("SIM slot index cannot be negative");
-        }
-        if (dailyCallLimit != null && dailyCallLimit < 0) {
-            throw new IllegalArgumentException("Daily call limit cannot be negative");
-        }
+        validateFields(label, phoneNumber, carrier, slotIndex, dailyCallLimit);
 
         simCard.setLabel(label);
-        simCard.setPhoneNumber(phoneNumber);
+        simCard.setPhoneNumber(phoneNumber.trim());
         simCard.setCarrier(carrier);
         simCard.setSlotIndex(slotIndex);
         simCard.setDailyCallLimit(dailyCallLimit);
@@ -111,5 +105,28 @@ public class SimCardService {
     public void deleteSimCard(Long userId, Long deviceId, Long simCardId) {
         SimCard simCard = getSimCard(userId, deviceId, simCardId);
         simCardRepository.delete(simCard);
+    }
+
+    private static void validateFields(String label, String phoneNumber,
+                                       String carrier, Integer slotIndex,
+                                       Integer dailyCallLimit) {
+        if (label != null && label.length() > 100) {
+            throw new IllegalArgumentException("SIM label exceeds the allowed length (max 100)");
+        }
+        if (phoneNumber == null || phoneNumber.isBlank()) {
+            throw new IllegalArgumentException("Phone number is required");
+        }
+        if (phoneNumber.trim().length() > 20) {
+            throw new IllegalArgumentException("Phone number exceeds the allowed length (max 20)");
+        }
+        if (carrier != null && carrier.length() > 100) {
+            throw new IllegalArgumentException("Carrier exceeds the allowed length (max 100)");
+        }
+        if (slotIndex != null && slotIndex < 0) {
+            throw new IllegalArgumentException("SIM slot index cannot be negative");
+        }
+        if (dailyCallLimit != null && dailyCallLimit < 0) {
+            throw new IllegalArgumentException("Daily call limit cannot be negative");
+        }
     }
 }

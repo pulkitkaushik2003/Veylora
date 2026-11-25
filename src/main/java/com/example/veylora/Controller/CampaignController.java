@@ -7,6 +7,7 @@ import com.example.veylora.Service.CampaignService;
 import com.example.veylora.config.CurrentUserId;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDateTime;
@@ -35,6 +36,7 @@ public class CampaignController {
         return toResponse(campaignService.getCampaign(userId, id));
     }
 
+    @Transactional
     @PostMapping
     public ResponseEntity<CampaignResponse> create(@CurrentUserId Long userId,
                                                    @RequestBody CreateCampaignRequest request) {
@@ -46,6 +48,10 @@ public class CampaignController {
                 request.retryOnNoAnswer(), request.selectedTemplateId(),
                 request.selectedAudioId(), request.selectedAiAgentId(),
                 request.selectedDeviceId(), request.selectedSimSlot());
+        if (request.provider() != null && !request.provider().isBlank()) {
+            campaign = runService.setProvider(userId, campaign.getId(), request.provider(),
+                    request.exotelAppId(), request.dltTemplateId());
+        }
         if (request.messageBody() != null) {
             campaign = runService.setMessageBody(userId, campaign.getId(), request.messageBody());
         }
@@ -131,7 +137,8 @@ public class CampaignController {
                 c.getRateLimitPerMinute(), c.getMaxRetries(), c.getRetryDelayMinutes(), c.getRetryOnNoAnswer(),
                 c.getSelectedTemplateId(), c.getSelectedAudioId(), c.getSelectedAiAgentId(),
                 c.getSelectedDeviceId(), c.getSelectedSimSlot(), c.getMessageBody(), c.getEmailSubject(),
-                c.getCreatedBy(), c.getCreatedAt());
+                c.getCreatedBy(), c.getCreatedAt(),
+                c.isExotel() ? "EXOTEL" : "PHONE", c.getExotelAppId(), c.getDltTemplateId());
     }
 
     public record CampaignResponse(
@@ -142,7 +149,8 @@ public class CampaignController {
             Integer rateLimitPerMinute, Integer maxRetries, Integer retryDelayMinutes,
             Boolean retryOnNoAnswer, String selectedTemplateId, String selectedAudioId,
             String selectedAiAgentId, String selectedDeviceId, Integer selectedSimSlot,
-            String messageBody, String emailSubject, String createdBy, LocalDateTime createdAt) {}
+            String messageBody, String emailSubject, String createdBy, LocalDateTime createdAt,
+            String provider, String exotelAppId, String dltTemplateId) {}
 
     public record CreateCampaignRequest(
             String name, String description, Campaign.CampaignType type,
@@ -150,7 +158,8 @@ public class CampaignController {
             Integer totalRecipients, Integer rateLimitPerMinute, Integer maxRetries,
             Integer retryDelayMinutes, Boolean retryOnNoAnswer,
             String selectedTemplateId, String selectedAudioId, String selectedAiAgentId,
-            String selectedDeviceId, Integer selectedSimSlot, String messageBody, String emailSubject) {}
+            String selectedDeviceId, Integer selectedSimSlot, String messageBody, String emailSubject,
+            String provider, String exotelAppId, String dltTemplateId) {}
 
     public record UpdateCampaignStatusRequest(Campaign.CampaignStatus status) {}
 

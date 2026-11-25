@@ -119,6 +119,9 @@ public class AudioAssetService {
         if (language == null) {
             throw new IllegalArgumentException("Audio language is required.");
         }
+        if (voiceName != null && voiceName.length() > 150) {
+            throw new IllegalArgumentException("Voice name must be at most 150 characters.");
+        }
 
         AudioAsset asset = new AudioAsset();
         asset.setTitle(title.trim());

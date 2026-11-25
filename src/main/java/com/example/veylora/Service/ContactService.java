@@ -110,10 +110,13 @@ public class ContactService {
         }
 
         List<Contact> existingContacts = contactRepository.findByUser_Id(userId);
-        Map<String, Set<String>> normalizedExisting = new HashMap<>();
+        Set<String> existingPhones = java.util.Collections.newSetFromMap(new HashMap<>());
+        Set<String> existingEmails = java.util.Collections.newSetFromMap(new HashMap<>());
         for (Contact contact : existingContacts) {
-            normalizedExisting.computeIfAbsent("phone", key -> java.util.Collections.newSetFromMap(new java.util.HashMap<>())).add(normalizePhone(contact.getPhone()));
-            normalizedExisting.computeIfAbsent("email", key -> java.util.Collections.newSetFromMap(new java.util.HashMap<>())).add(normalizeEmail(contact.getEmail()));
+            String p = normalizePhone(contact.getPhone());
+            if (p != null) existingPhones.add(p);
+            String e = normalizeEmail(contact.getEmail());
+            if (e != null) existingEmails.add(e);
         }
 
         int importedCount = 0;
@@ -156,17 +159,27 @@ public class ContactService {
             String company = normalizeText(getField(row, fieldIndex, "company"));
             String notes = getField(row, fieldIndex, "notes");
 
-            if ((name == null || name.isBlank()) && (phone == null || phone.isBlank()) && (email == null || email.isBlank())) {
+            if (phone == null || phone.isBlank() || phone.length() > 20) {
                 skippedCount++;
                 continue;
             }
 
             if (name == null || name.isBlank()) {
                 name = "Unnamed Contact";
+            } else if (name.trim().length() > 100) {
+                name = name.trim().substring(0, 100);
+            }
+            if (email != null && email.length() > 150) {
+                email = null;
+            }
+            if (company != null && company.length() > 100) {
+                company = company.substring(0, 100);
+            }
+            if (notes != null && notes.length() > 500) {
+                notes = notes.substring(0, 500);
             }
 
-            if ((phone != null && !phone.isBlank() && isDuplicate(existingContacts, phone, null))
-                    || (email != null && !email.isBlank() && isDuplicate(existingContacts, null, email))) {
+            if (existingPhones.contains(phone) || (email != null && existingEmails.contains(email))) {
                 duplicateCount++;
                 continue;
             }
@@ -179,7 +192,8 @@ public class ContactService {
             contact.setNotes(notes);
             contact.setUser(user);
             contactRepository.save(contact);
-            existingContacts.add(contact);
+            existingPhones.add(phone);
+            if (email != null) existingEmails.add(email);
             importedCount++;
         }
 
@@ -190,11 +204,24 @@ public class ContactService {
         if (contact.getName() == null || contact.getName().isBlank()) {
             throw new IllegalArgumentException("Contact name is required");
         }
-        if (contact.getPhone() != null && !contact.getPhone().isBlank() && contact.getPhone().length() > 30) {
-            throw new IllegalArgumentException("Phone number exceeds the allowed length");
+        if (contact.getName().trim().length() > 100) {
+            throw new IllegalArgumentException("Contact name exceeds the allowed length (max 100)");
         }
-        if (contact.getEmail() != null && !contact.getEmail().isBlank() && contact.getEmail().length() > 150) {
-            throw new IllegalArgumentException("Email exceeds the allowed length");
+        String normalizedPhone = normalizePhone(contact.getPhone());
+        if (normalizedPhone == null || normalizedPhone.isBlank()) {
+            throw new IllegalArgumentException("Phone number is required");
+        }
+        if (normalizedPhone.length() > 20) {
+            throw new IllegalArgumentException("Phone number exceeds the allowed length (max 20)");
+        }
+        if (contact.getEmail() != null && !contact.getEmail().isBlank() && contact.getEmail().trim().length() > 150) {
+            throw new IllegalArgumentException("Email exceeds the allowed length (max 150)");
+        }
+        if (contact.getCompany() != null && contact.getCompany().trim().length() > 100) {
+            throw new IllegalArgumentException("Company exceeds the allowed length (max 100)");
+        }
+        if (contact.getNotes() != null && contact.getNotes().length() > 500) {
+            throw new IllegalArgumentException("Notes exceed the allowed length (max 500)");
         }
     }
 
@@ -224,19 +251,6 @@ public class ContactService {
         }
         String trimmed = value.trim();
         return trimmed.isEmpty() ? null : trimmed.toLowerCase();
-    }
-
-    private boolean isDuplicate(List<Contact> contacts, String phone, String email) {
-        String normalizedPhone = normalizePhone(phone);
-        String normalizedEmail = normalizeEmail(email);
-        for (Contact contact : contacts) {
-            boolean phoneMatch = normalizedPhone != null && normalizedPhone.equals(normalizePhone(contact.getPhone()));
-            boolean emailMatch = normalizedEmail != null && normalizedEmail.equals(normalizeEmail(contact.getEmail()));
-            if (phoneMatch || emailMatch) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private List<String> splitCsvLines(String content) {

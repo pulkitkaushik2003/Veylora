@@ -29,18 +29,28 @@ public class EmailMessageService {
         if (recipientEmail == null || recipientEmail.isBlank()) {
             throw new IllegalArgumentException("Recipient email is required");
         }
+        String emailAddress = recipientEmail.trim();
+        if (emailAddress.length() > 254) {
+            throw new IllegalArgumentException("Recipient email exceeds the allowed length (max 254)");
+        }
         if (subject == null || subject.isBlank()) {
             throw new IllegalArgumentException("Email subject is required");
         }
+        if (subject.length() > 300) {
+            throw new IllegalArgumentException("Email subject exceeds the allowed length (max 300)");
+        }
         if (body == null || body.isBlank()) {
             throw new IllegalArgumentException("Email body is required");
+        }
+        if (body.length() > 10000) {
+            throw new IllegalArgumentException("Email body exceeds the allowed length (max 10000)");
         }
 
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new IllegalArgumentException("User not found"));
 
         EmailMessage email = new EmailMessage();
-        email.setRecipientEmail(recipientEmail);
+        email.setRecipientEmail(emailAddress);
         email.setSubject(subject);
         email.setBody(body);
         email.setStatus(EmailMessage.EmailStatus.QUEUED);
@@ -77,8 +87,10 @@ public class EmailMessageService {
 
         EmailMessage email = getEmail(userId, emailId);
         email.setStatus(status);
-        email.setProviderMessageId(providerMessageId);
-        email.setErrorMessage(errorMessage);
+        email.setProviderMessageId(providerMessageId != null && providerMessageId.length() > 150
+                ? providerMessageId.substring(0, 150) : providerMessageId);
+        email.setErrorMessage(errorMessage != null && errorMessage.length() > 1000
+                ? errorMessage.substring(0, 1000) : errorMessage);
 
         if (status == EmailMessage.EmailStatus.SENT
                 || status == EmailMessage.EmailStatus.DELIVERED) {

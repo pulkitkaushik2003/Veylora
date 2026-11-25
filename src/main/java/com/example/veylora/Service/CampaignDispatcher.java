@@ -19,13 +19,16 @@ public class CampaignDispatcher {
     private final CampaignRepository campaignRepository;
     private final CampaignRunService runService;
     private final TransactionTemplate tx;
+    private final ExotelCampaignService exotelService;
 
     public CampaignDispatcher(CampaignRepository campaignRepository,
                               CampaignRunService runService,
-                              TransactionTemplate tx) {
+                              TransactionTemplate tx,
+                              ExotelCampaignService exotelService) {
         this.campaignRepository = campaignRepository;
         this.runService = runService;
         this.tx = tx;
+        this.exotelService = exotelService;
     }
 
     @Scheduled(fixedDelay = 10_000, initialDelay = 15_000)
@@ -44,6 +47,25 @@ public class CampaignDispatcher {
                 } catch (Exception ignored) {
                     // nothing more we can do; the next tick will try again
                 }
+            }
+        }
+    }
+
+    /** Asks Exotel how the SMS / calls that are still open went. Runs even when a campaign is paused or cancelled. */
+    @Scheduled(fixedDelay = 10_000, initialDelay = 20_000)
+    public void checkExotelResults() {
+        List<Long> open;
+        try {
+            open = exotelService.openAttempts();
+        } catch (Exception e) {
+            log.error("Could not list open Exotel attempts", e);
+            return;
+        }
+        for (Long recipientId : open) {
+            try {
+                tx.executeWithoutResult(status -> exotelService.reconcileOne(recipientId));
+            } catch (Exception e) {
+                log.error("Exotel status check failed for recipient {}", recipientId, e);
             }
         }
     }

@@ -1,5 +1,6 @@
 package com.example.veylora.Service;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
@@ -15,6 +16,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.stream.Collectors;
 
@@ -37,13 +39,24 @@ public class ExotelClient {
     }
 
     private final ObjectMapper mapper = JsonMapper.builder().build();
-    private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
+    private final HttpClient http;
+    private final String baseOriginOverride;
+
+    @Autowired
+    public ExotelClient() {
+        this(HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build(), null);
+    }
+
+    ExotelClient(HttpClient http, String baseOriginOverride) {
+        this.http = http;
+        this.baseOriginOverride = baseOriginOverride;
+    }
 
     // ------------------------------------------------------------------ calls
 
     /** Checks the credentials. Throws AuthException when Exotel rejects them. */
     public void verify(Creds c) {
-        call(c, HttpRequest.newBuilder(uri(c, "/Calls.json?PageSize=1")).GET());
+        call(c, HttpRequest.newBuilder(uri(c, "/Calls.json?PageSize=1")).GET(), true);
     }
 
     /** Sends one SMS and returns Exotel's SMS sid. */
@@ -67,7 +80,9 @@ public class ExotelClient {
         Map<String, String> form = new LinkedHashMap<>();
         form.put("From", to);
         form.put("CallerId", c.callerId());
-        form.put("Url", "http://my.exotel.com/" + c.sid() + "/exoml/start_voice/" + appId);
+        String myHost = c.subdomain() != null && c.subdomain().toLowerCase(Locale.ROOT).contains(".in.")
+                ? "my.in.exotel.com" : "my.exotel.com";
+        form.put("Url", "http://" + myHost + "/" + enc(c.sid()) + "/exoml/start_voice/" + enc(appId));
         form.put("CallType", "trans");
         if (notBlank(customField)) form.put("CustomField", customField);
         JsonNode root = call(c, post(uri(c, "/Calls/connect.json"), form));
@@ -91,6 +106,10 @@ public class ExotelClient {
     // ---------------------------------------------------------------- plumbing
 
     private JsonNode call(Creds c, HttpRequest.Builder builder) {
+        return call(c, builder, false);
+    }
+
+    private JsonNode call(Creds c, HttpRequest.Builder builder, boolean treat404AsAuth) {
         String auth = Base64.getEncoder().encodeToString((c.apiKey() + ":" + c.apiToken()).getBytes(StandardCharsets.UTF_8));
         HttpRequest request = builder.header("Authorization", "Basic " + auth)
                 .header("Accept", "application/json").timeout(Duration.ofSeconds(20)).build();
@@ -107,6 +126,10 @@ public class ExotelClient {
         String raw = response.body() == null ? "" : response.body();
         if (code == 401 || code == 403) {
             throw new AuthException("Exotel rejected the account sid, API key or API token (HTTP " + code + ").");
+        }
+        if (treat404AsAuth && code == 404) {
+            throw new AuthException("Exotel did not recognize the account SID on " + normalizeHost(c.subdomain())
+                    + " (HTTP 404). Check your Account SID and region subdomain.");
         }
         JsonNode root;
         try {
@@ -129,14 +152,31 @@ public class ExotelClient {
                 .POST(HttpRequest.BodyPublishers.ofString(body));
     }
 
-    private static URI uri(Creds c, String path) {
-        return URI.create("https://" + c.subdomain() + "/v1/Accounts/" + enc(c.sid()) + path);
+    private URI uri(Creds c, String path) {
+        String origin = baseOriginOverride != null
+                ? baseOriginOverride
+                : "https://" + normalizeHost(c.subdomain());
+        return URI.create(origin + "/v1/Accounts/" + enc(c.sid()) + path);
+    }
+
+    static String normalizeHost(String subdomain) {
+        if (subdomain == null || subdomain.isBlank()) return "api.in.exotel.com";
+        String host = subdomain.trim().toLowerCase(Locale.ROOT);
+        if (host.startsWith("https://")) host = host.substring(8);
+        else if (host.startsWith("http://")) host = host.substring(7);
+        int slash = host.indexOf('/');
+        if (slash >= 0) host = host.substring(0, slash);
+        return host.isBlank() ? "api.in.exotel.com" : host;
     }
 
     private static String enc(String s) { return URLEncoder.encode(s, StandardCharsets.UTF_8); }
     private static boolean notBlank(String s) { return s != null && !s.isBlank(); }
-    private static String lower(String s) { return s == null ? null : s.toLowerCase(); }
-    private static String text(JsonNode n) { return n == null || n.isMissingNode() || n.isNull() || n.asText().isBlank() ? null : n.asText(); }
+    private static String lower(String s) { return s == null ? null : s.toLowerCase(Locale.ROOT); }
+    private static String text(JsonNode n) {
+        if (n == null || n.isMissingNode() || n.isNull()) return null;
+        String s = n.asString(null);
+        return s == null || s.isBlank() ? null : s;
+    }
     private static Integer toInt(String s) {
         try { return s == null ? null : (int) Double.parseDouble(s); } catch (NumberFormatException e) { return null; }
     }

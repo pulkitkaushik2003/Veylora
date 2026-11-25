@@ -35,14 +35,16 @@ public class ExotelSettingsController {
 
     @PostMapping("/test-sms")
     public ResponseEntity<Map<String, String>> testSms(@CurrentUserId Long userId, @RequestBody TestSms r) {
-        service.testSms(userId, r.to(), r.body(), r.dltTemplateId());
-        return ResponseEntity.ok(Map.of("status", "sent"));
+        if (r == null) throw new IllegalArgumentException("Request body is required");
+        String sid = service.testSms(userId, r.to(), r.body(), r.dltTemplateId());
+        return ResponseEntity.ok(Map.of("status", "sent", "sid", sid));
     }
 
     @PostMapping("/test-call")
     public ResponseEntity<Map<String, String>> testCall(@CurrentUserId Long userId, @RequestBody TestCall r) {
-        service.testCall(userId, r.to(), r.appId());
-        return ResponseEntity.ok(Map.of("status", "calling"));
+        if (r == null) throw new IllegalArgumentException("Request body is required");
+        String sid = service.testCall(userId, r.to(), r.appId());
+        return ResponseEntity.ok(Map.of("status", "calling", "sid", sid));
     }
 
     public record TestSms(String to, String body, String dltTemplateId) {}

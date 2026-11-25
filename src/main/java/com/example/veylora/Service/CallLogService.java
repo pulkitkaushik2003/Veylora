@@ -27,12 +27,25 @@ public class CallLogService {
                 || request.getPhoneNumber().isBlank()) {
             throw new IllegalArgumentException("Phone number is required");
         }
+        String phone = request.getPhoneNumber().trim();
+        if (phone.length() > 20) {
+            throw new IllegalArgumentException("Phone number exceeds the allowed length (max 20)");
+        }
+        if (request.getCallType() == null) {
+            throw new IllegalArgumentException("Call type is required");
+        }
+        if (request.getDurationSeconds() != null && request.getDurationSeconds() < 0) {
+            throw new IllegalArgumentException("Duration cannot be negative");
+        }
+        if (request.getNotes() != null && request.getNotes().length() > 1000) {
+            throw new IllegalArgumentException("Notes exceed the allowed length (max 1000)");
+        }
 
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new IllegalArgumentException("User not found"));
 
         CallLog log = new CallLog();
-        log.setPhoneNumber(request.getPhoneNumber());
+        log.setPhoneNumber(phone);
         log.setCallType(request.getCallType());
         log.setStatus(request.getStatus() != null
                 ? request.getStatus() : CallLog.CallStatus.INITIATED);

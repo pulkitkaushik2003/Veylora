@@ -287,7 +287,18 @@ public class CampaignRunService {
 
         Long userId = campaign.getUser().getId();
         boolean isEmail = campaign.getType() == Campaign.CampaignType.EMAIL;
-        Long deviceId = (isEmail || campaign.isExotel()) ? null : Long.valueOf(campaign.getSelectedDeviceId());
+        Long deviceId = null;
+        if (!isEmail && !campaign.isExotel()) {
+            String selected = campaign.getSelectedDeviceId();
+            if (selected == null || selected.isBlank()) {
+                throw new IllegalStateException("No device selected for this campaign");
+            }
+            try {
+                deviceId = Long.valueOf(selected);
+            } catch (NumberFormatException e) {
+                throw new IllegalStateException("The selected phone is not valid");
+            }
+        }
         int limit = ratePerMinute(campaign);
 
         long recent = recipientRepository.countByCampaign_IdAndLastDispatchedAtAfter(campaignId, now.minusSeconds(60));

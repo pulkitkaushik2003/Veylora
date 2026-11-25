@@ -152,10 +152,12 @@ public class ExotelCampaignService {
                 finish(r, true, true, null, true, null);
                 return;
             }
-            if (status.startsWith("failed")) {
+            if (status.startsWith("failed") || status.equals("undelivered") || status.equals("expired")) {
                 String error = "Exotel could not send the SMS (" + status + (s.detail() == null ? "" : ": " + s.detail()) + ")";
                 recordHistory(userId, true, r.getHistoryId(), false, null, error, null);
-                finish(r, true, false, null, !status.equals("failed_dnd"), error);
+                boolean dnd = status.contains("dnd")
+                        || (s.detail() != null && s.detail().toUpperCase().contains("DND"));
+                finish(r, true, false, null, !dnd, error);
                 return;
             }
         } else {
@@ -170,7 +172,7 @@ public class ExotelCampaignService {
                     finish(r, false, true, "MISSED", true, null);
                     return;
                 }
-                case "failed", "canceled" -> {
+                case "failed", "canceled", "cancelled" -> {
                     String error = "Exotel could not place the call (" + status + ")";
                     recordHistory(userId, false, r.getHistoryId(), false, null, error, null);
                     finish(r, false, false, null, true, error);

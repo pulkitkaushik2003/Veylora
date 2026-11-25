@@ -17,7 +17,7 @@ public class SimCard {
     @Column(length = 20)
     private String phoneNumber;
 
-    @Column(length = 30)
+    @Column(length = 100)
     private String carrier;
 
     // Slot index reported by the device, if available.

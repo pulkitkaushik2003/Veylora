@@ -40,6 +40,13 @@ public class CampaignService {
         if (name == null || name.isBlank()) {
             throw new IllegalArgumentException("Campaign name is required");
         }
+        String cleanName = name.trim();
+        if (cleanName.length() > 150) {
+            throw new IllegalArgumentException("Campaign name exceeds the allowed length (max 150)");
+        }
+        if (description != null && description.length() > 1000) {
+            throw new IllegalArgumentException("Campaign description exceeds the allowed length (max 1000)");
+        }
         if (type == null) {
             throw new IllegalArgumentException("Campaign type is required");
         }
@@ -51,7 +58,7 @@ public class CampaignService {
                 .orElseThrow(() -> new IllegalArgumentException("User not found"));
 
         Campaign campaign = new Campaign();
-        campaign.setName(name);
+        campaign.setName(cleanName);
         campaign.setDescription(description);
         campaign.setType(type);
         campaign.setStatus(requestedStatus != null

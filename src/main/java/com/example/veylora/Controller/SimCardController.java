@@ -31,7 +31,7 @@ public class SimCardController {
         SimCard sim = simCardService.addSimCard(
                 userId, deviceId, request.label(),
                 request.phoneNumber(), request.carrier(),
-                request.slotIndex());
+                request.slotIndex(), request.dailyCallLimit());
 
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(toResponse(sim));
@@ -39,7 +39,7 @@ public class SimCardController {
 
     @GetMapping
     public List<SimCardResponse> getAll(
-            @RequestParam Long userId,
+            @CurrentUserId Long userId,
             @PathVariable Long deviceId) {
 
         return simCardService.getDeviceSimCards(userId, deviceId)
@@ -48,7 +48,7 @@ public class SimCardController {
 
     @GetMapping("/{simCardId}")
     public SimCardResponse getOne(
-            @RequestParam Long userId,
+            @CurrentUserId Long userId,
             @PathVariable Long deviceId,
             @PathVariable Long simCardId) {
 
@@ -58,7 +58,7 @@ public class SimCardController {
 
     @PutMapping("/{simCardId}")
     public SimCardResponse update(
-            @RequestParam Long userId,
+            @CurrentUserId Long userId,
             @PathVariable Long deviceId,
             @PathVariable Long simCardId,
             @RequestBody UpdateSimRequest request) {
@@ -71,7 +71,7 @@ public class SimCardController {
 
     @PatchMapping("/{simCardId}/status")
     public SimCardResponse updateStatus(
-            @RequestParam Long userId,
+            @CurrentUserId Long userId,
             @PathVariable Long deviceId,
             @PathVariable Long simCardId,
             @RequestBody UpdateSimStatusRequest request) {
@@ -82,7 +82,7 @@ public class SimCardController {
 
     @DeleteMapping("/{simCardId}")
     public ResponseEntity<Void> delete(
-            @RequestParam Long userId,
+            @CurrentUserId Long userId,
             @PathVariable Long deviceId,
             @PathVariable Long simCardId) {
 

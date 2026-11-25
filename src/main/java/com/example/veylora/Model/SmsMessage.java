@@ -18,7 +18,7 @@ public class SmsMessage {
     @Column(nullable = false, length = 5000)
     private String messageBody;
 
-    @Column(length = 30)
+    @Column(length = 60)
     private String dltTemplateId;
 
     @Column(length = 20)
