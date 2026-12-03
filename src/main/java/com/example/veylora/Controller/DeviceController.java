@@ -11,6 +11,8 @@ import com.example.veylora.Service.DeviceService;
 import com.example.veylora.config.CurrentUserId;
 
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.List;
 
 
@@ -126,8 +128,12 @@ public class DeviceController {
                 device.getManufacturer(),
                 device.getPlatform(),
                 device.getStatus(),
-                device.getLastSeenAt(),
-                device.getCreatedAt());
+                withServerZone(device.getLastSeenAt()),
+                withServerZone(device.getCreatedAt()));
+    }
+
+    private static OffsetDateTime withServerZone(LocalDateTime dt) {
+        return dt == null ? null : dt.atZone(ZoneId.systemDefault()).toOffsetDateTime();
     }
 
     public record DeviceResponse(
@@ -138,6 +144,6 @@ public class DeviceController {
             String manufacturer,
             String platform,
             Device.DeviceStatus status,
-            LocalDateTime lastSeenAt,
-            LocalDateTime createdAt) {}
+            OffsetDateTime lastSeenAt,
+            OffsetDateTime createdAt) {}
 }

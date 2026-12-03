@@ -23,7 +23,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
-import com.example.veylora.config.AuthRateLimiter;
+import com.example.veylora.config.CurrentUserId;
 
 import java.util.Map;
 
@@ -34,19 +34,16 @@ public class AuthenticationController {
     private final AuthenticationService authenticationService;
     private final SessionAuthenticationStrategy sessionAuthenticationStrategy;
     private final SecurityContextRepository securityContextRepository;
-    private final AuthRateLimiter rateLimiter;
     private final SecurityContextHolderStrategy securityContextHolderStrategy =
             SecurityContextHolder.getContextHolderStrategy();
 
     public AuthenticationController(
             AuthenticationService authenticationService,
             SessionAuthenticationStrategy sessionAuthenticationStrategy,
-            SecurityContextRepository securityContextRepository,
-            AuthRateLimiter rateLimiter) {
+            SecurityContextRepository securityContextRepository) {
         this.authenticationService = authenticationService;
         this.sessionAuthenticationStrategy = sessionAuthenticationStrategy;
         this.securityContextRepository = securityContextRepository;
-        this.rateLimiter = rateLimiter;
     }
 
     @GetMapping("/csrf")
@@ -59,7 +56,6 @@ public class AuthenticationController {
             @Valid @RequestBody LoginRequest request,
             HttpServletRequest servletRequest,
             HttpServletResponse servletResponse) {
-        rateLimiter.check("login:" + servletRequest.getRemoteAddr(), 10);
         AuthenticationService.LoginResult result = authenticationService.authenticate(request);
         Authentication authentication = result.authentication();
 
@@ -75,9 +71,7 @@ public class AuthenticationController {
 
     @PostMapping("/register")
     public ResponseEntity<LoginResponse> register(
-            @Valid @RequestBody RegisterRequest request,
-            HttpServletRequest servletRequest) {
-        rateLimiter.check("register:" + servletRequest.getRemoteAddr(), 5);
+            @Valid @RequestBody RegisterRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(authenticationService.register(request));
     }
@@ -94,12 +88,5 @@ public class AuthenticationController {
             AuthenticationService.EmailAlreadyRegisteredException exception) {
         return ResponseEntity.status(HttpStatus.CONFLICT)
                 .body(Map.of("message", exception.getMessage()));
-    }
-
-    @ExceptionHandler(AuthRateLimiter.RateLimitExceededException.class)
-    public ResponseEntity<Map<String, String>> handleRateLimit(
-            AuthRateLimiter.RateLimitExceededException exception) {
-        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
-                .body(Map.of("message", "Too many attempts. Try again in a minute."));
     }
 }

@@ -9,9 +9,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.io.BufferedReader;
 import java.io.IOException;
-import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -125,18 +123,18 @@ public class ContactService {
         int rowsProcessed = 0;
 
         String content;
-        try (BufferedReader reader = new BufferedReader(new InputStreamReader(file.getInputStream(), StandardCharsets.UTF_8))) {
-            content = reader.lines().collect(Collectors.joining(System.lineSeparator()));
+        try {
+            content = new String(file.getBytes(), StandardCharsets.UTF_8);
         } catch (IOException e) {
             throw new IllegalArgumentException("Unable to read the uploaded CSV file", e);
         }
 
-        List<String> lines = splitCsvLines(content);
-        if (lines.size() < 2) {
+        List<List<String>> rows = parseCsvRecords(content);
+        if (rows.size() < 2) {
             throw new IllegalArgumentException("CSV file must contain a header row and at least one contact row");
         }
 
-        List<String> headers = parseCsvLine(lines.get(0));
+        List<String> headers = rows.get(0);
         Map<String, Integer> fieldIndex = new HashMap<>();
         for (int i = 0; i < headers.size(); i++) {
             fieldIndex.put(headers.get(i).trim().toLowerCase(), i);
@@ -145,14 +143,9 @@ public class ContactService {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new IllegalArgumentException("User not found"));
 
-        for (int index = 1; index < lines.size(); index++) {
-            String line = lines.get(index).trim();
-            if (line.isEmpty()) {
-                continue;
-            }
+        for (int index = 1; index < rows.size(); index++) {
+            List<String> row = rows.get(index);
             rowsProcessed++;
-
-            List<String> row = parseCsvLine(line);
             String name = getField(row, fieldIndex, "name");
             String phone = normalizePhone(getField(row, fieldIndex, "phone"));
             String email = normalizeEmail(getField(row, fieldIndex, "email"));
@@ -253,59 +246,45 @@ public class ContactService {
         return trimmed.isEmpty() ? null : trimmed.toLowerCase();
     }
 
-    private List<String> splitCsvLines(String content) {
-        List<String> rows = new ArrayList<>();
-        StringBuilder current = new StringBuilder();
+    /** Parses RFC-4180 CSV content into rows of trimmed fields, preserving commas and newlines inside quotes. */
+    static List<List<String>> parseCsvRecords(String content) {
+        String text = content.startsWith("\uFEFF") ? content.substring(1) : content;
+        List<List<String>> rows = new ArrayList<>();
+        List<String> currentRow = new ArrayList<>();
+        StringBuilder currentField = new StringBuilder();
         boolean inQuotes = false;
-        for (int i = 0; i < content.length(); i++) {
-            char ch = content.charAt(i);
+
+        for (int i = 0; i < text.length(); i++) {
+            char ch = text.charAt(i);
             if (ch == '"') {
-                if (inQuotes && i + 1 < content.length() && content.charAt(i + 1) == '"') {
-                    current.append('"');
+                if (inQuotes && i + 1 < text.length() && text.charAt(i + 1) == '"') {
+                    currentField.append('"');
                     i++;
                 } else {
                     inQuotes = !inQuotes;
                 }
             } else if (ch == ',' && !inQuotes) {
-                current.append('\u0000');
+                currentRow.add(currentField.toString().trim());
+                currentField.setLength(0);
             } else if ((ch == '\n' || ch == '\r') && !inQuotes) {
-                if (ch == '\r' && i + 1 < content.length() && content.charAt(i + 1) == '\n') {
+                if (ch == '\r' && i + 1 < text.length() && text.charAt(i + 1) == '\n') {
                     i++;
                 }
-                rows.add(current.toString());
-                current.setLength(0);
+                if (!currentRow.isEmpty() || !currentField.toString().trim().isEmpty()) {
+                    currentRow.add(currentField.toString().trim());
+                    rows.add(currentRow);
+                    currentRow = new ArrayList<>();
+                }
+                currentField.setLength(0);
             } else {
-                current.append(ch);
+                currentField.append(ch);
             }
         }
-        if (!current.isEmpty()) {
-            rows.add(current.toString());
+        if (!currentRow.isEmpty() || !currentField.toString().trim().isEmpty()) {
+            currentRow.add(currentField.toString().trim());
+            rows.add(currentRow);
         }
         return rows;
-    }
-
-    private List<String> parseCsvLine(String line) {
-        List<String> values = new ArrayList<>();
-        StringBuilder current = new StringBuilder();
-        boolean inQuotes = false;
-        for (int i = 0; i < line.length(); i++) {
-            char ch = line.charAt(i);
-            if (ch == '"') {
-                if (inQuotes && i + 1 < line.length() && line.charAt(i + 1) == '"') {
-                    current.append('"');
-                    i++;
-                } else {
-                    inQuotes = !inQuotes;
-                }
-            } else if (ch == ',' && !inQuotes) {
-                values.add(current.toString().replace('\u0000', ',').trim());
-                current.setLength(0);
-            } else {
-                current.append(ch);
-            }
-        }
-        values.add(current.toString().trim());
-        return values;
     }
 
     private String getField(List<String> row, Map<String, Integer> indexMap, String field) {
