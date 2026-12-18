@@ -59,6 +59,10 @@ public class CampaignRecipient {
     /** The device task made for the latest attempt. */
     private Long deviceTaskId;
 
+    /** Extra per-person values for {{variables}} in the message (for example enrollment_no), one "key<TAB>value" per line. */
+    @Column(columnDefinition = "text")
+    private String fields;
+
     /** Exotel's id (SMS sid or call sid) for the latest attempt, when the campaign runs through Exotel. */
     @Column(length = 80)
     private String providerSid;
@@ -93,6 +97,8 @@ public class CampaignRecipient {
     public void setLastDispatchedAt(LocalDateTime lastDispatchedAt) { this.lastDispatchedAt = lastDispatchedAt; }
     public Long getDeviceTaskId() { return deviceTaskId; }
     public void setDeviceTaskId(Long deviceTaskId) { this.deviceTaskId = deviceTaskId; }
+    public String getFields() { return fields; }
+    public void setFields(String fields) { this.fields = fields; }
     public String getProviderSid() { return providerSid; }
     public void setProviderSid(String providerSid) { this.providerSid = providerSid; }
     public Long getHistoryId() { return historyId; }

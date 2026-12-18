@@ -7,7 +7,6 @@ import com.example.veylora.Service.CampaignService;
 import com.example.veylora.config.CurrentUserId;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDateTime;
@@ -36,7 +35,6 @@ public class CampaignController {
         return toResponse(campaignService.getCampaign(userId, id));
     }
 
-    @Transactional
     @PostMapping
     public ResponseEntity<CampaignResponse> create(@CurrentUserId Long userId,
                                                    @RequestBody CreateCampaignRequest request) {
@@ -90,7 +88,7 @@ public class CampaignController {
                                    @RequestBody AddRecipientsRequest request) {
         List<CampaignRunService.RecipientInput> inputs = request.recipients() == null ? List.of()
                 : request.recipients().stream()
-                .map(r -> new CampaignRunService.RecipientInput(r.name(), r.phoneNumber(), r.email())).toList();
+                .map(r -> new CampaignRunService.RecipientInput(r.name(), r.phoneNumber(), r.email(), r.fields())).toList();
         return runService.addRecipients(userId, id, inputs, request.contactIds());
     }
 
@@ -163,7 +161,7 @@ public class CampaignController {
 
     public record UpdateCampaignStatusRequest(Campaign.CampaignStatus status) {}
 
-    public record RecipientBody(String name, String phoneNumber, String email) {}
+    public record RecipientBody(String name, String phoneNumber, String email, java.util.Map<String, String> fields) {}
 
     public record AddRecipientsRequest(List<RecipientBody> recipients, List<Long> contactIds) {}
 

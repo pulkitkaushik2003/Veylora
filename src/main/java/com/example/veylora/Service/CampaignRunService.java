@@ -82,7 +82,10 @@ public class CampaignRunService {
         this.exotelService = exotelService;
     }
 
-    public record RecipientInput(String name, String phoneNumber, String email) {}
+    /** fields = extra per-person values (key to value) that fill {{key}} in the message. */
+    public record RecipientInput(String name, String phoneNumber, String email, java.util.Map<String, String> fields) {
+        public RecipientInput(String name, String phoneNumber, String email) { this(name, phoneNumber, email, null); }
+    }
 
     public record AddResult(int added, int duplicates, int invalid, int total) {}
 
@@ -180,6 +183,7 @@ public class CampaignRunService {
             recipient.setCampaign(campaign);
             recipient.setPhoneNumber(phone);
             recipient.setEmail(address);
+            recipient.setFields(encodeFields(input.fields()));
             String name = input.name() == null ? null : input.name().trim();
             recipient.setName(name == null || name.isEmpty() ? null : name.substring(0, Math.min(name.length(), 100)));
             recipientRepository.save(recipient);
@@ -287,18 +291,7 @@ public class CampaignRunService {
 
         Long userId = campaign.getUser().getId();
         boolean isEmail = campaign.getType() == Campaign.CampaignType.EMAIL;
-        Long deviceId = null;
-        if (!isEmail && !campaign.isExotel()) {
-            String selected = campaign.getSelectedDeviceId();
-            if (selected == null || selected.isBlank()) {
-                throw new IllegalStateException("No device selected for this campaign");
-            }
-            try {
-                deviceId = Long.valueOf(selected);
-            } catch (NumberFormatException e) {
-                throw new IllegalStateException("The selected phone is not valid");
-            }
-        }
+        Long deviceId = (isEmail || campaign.isExotel()) ? null : Long.valueOf(campaign.getSelectedDeviceId());
         int limit = ratePerMinute(campaign);
 
         long recent = recipientRepository.countByCampaign_IdAndLastDispatchedAtAfter(campaignId, now.minusSeconds(60));
@@ -445,13 +438,81 @@ public class CampaignRunService {
         return Math.max(1, Math.min(rate, MAX_RATE_PER_MINUTE));
     }
 
+    private static final java.util.regex.Pattern VARIABLE = java.util.regex.Pattern.compile("\\{\\{\\s*([A-Za-z0-9_]+)\\s*}}");
+    private static final int MAX_FIELDS = 30;
+
+    /** Fills {{name}}, {{email}}, {{phone}} and any extra column (for example {{enrollment_no}}). Unknown variables stay as written. */
     static String render(String template, CampaignRecipient recipient) {
         if (template == null) return "";
-        String name = recipient.getName() == null ? "" : recipient.getName();
+        java.util.Map<String, String> values = new java.util.HashMap<>();
         boolean email = recipient.getEmail() != null;
-        return template.replace("{{name}}", name)
-                .replace("{{email}}", email ? recipient.getEmail() : "")
-                .replace("{{phone}}", email ? "" : recipient.getPhoneNumber());
+        values.put("name", recipient.getName() == null ? "" : recipient.getName());
+        values.put("email", email ? recipient.getEmail() : "");
+        values.put("phone", email ? "" : recipient.getPhoneNumber());
+        values.putAll(decodeFields(recipient.getFields())); // the person's own columns win
+        java.util.regex.Matcher m = VARIABLE.matcher(template);
+        StringBuilder out = new StringBuilder();
+        while (m.find()) {
+            String value = values.get(m.group(1).toLowerCase());
+            m.appendReplacement(out, java.util.regex.Matcher.quoteReplacement(value == null ? m.group() : value));
+        }
+        m.appendTail(out);
+        return out.toString();
+    }
+
+    /** Stores the extra columns as "key TAB value" lines. Keys are lower-case letters, digits and underscores. */
+    private static String encodeFields(java.util.Map<String, String> fields) {
+        if (fields == null || fields.isEmpty()) return null;
+        StringBuilder sb = new StringBuilder();
+        int count = 0;
+        for (java.util.Map.Entry<String, String> e : fields.entrySet()) {
+            String key = e.getKey() == null ? "" : e.getKey().trim().toLowerCase().replaceAll("[^a-z0-9_]", "_");
+            if (key.isEmpty() || key.length() > 40 || e.getValue() == null) continue;
+            if (++count > MAX_FIELDS) throw new IllegalArgumentException("At most " + MAX_FIELDS + " extra columns are allowed");
+            String value = e.getValue().replaceAll("[\\t\\r\\n]+", " ").trim();
+            if (value.length() > 500) throw new IllegalArgumentException("The value in column " + key + " is too long (max 500 characters)");
+            if (sb.length() > 0) sb.append('\n');
+            sb.append(key).append('\t').append(value);
+        }
+        return sb.length() == 0 ? null : sb.toString();
+    }
+
+    private static java.util.Map<String, String> decodeFields(String stored) {
+        java.util.Map<String, String> map = new java.util.HashMap<>();
+        if (stored == null || stored.isBlank()) return map;
+        for (String line : stored.split("\n")) {
+            int tab = line.indexOf('\t');
+            if (tab > 0) map.put(line.substring(0, tab), line.substring(tab + 1));
+        }
+        return map;
+    }
+
+    /** Stops the start when the message uses a column that some people do not have, so nobody gets a raw {{variable}}. */
+    private void assertVariablesFilled(Campaign campaign) {
+        java.util.Set<String> used = new java.util.LinkedHashSet<>();
+        for (String text : new String[]{campaign.getMessageBody(), campaign.getEmailSubject()}) {
+            if (text == null) continue;
+            java.util.regex.Matcher m = VARIABLE.matcher(text);
+            while (m.find()) used.add(m.group(1).toLowerCase());
+        }
+        used.removeAll(java.util.Set.of("name", "email", "phone"));
+        if (used.isEmpty()) return;
+        for (String key : used) {
+            List<String> missing = new ArrayList<>();
+            int count = 0;
+            for (CampaignRecipient r : recipientRepository.findByCampaign_IdOrderByIdAsc(campaign.getId())) {
+                String v = decodeFields(r.getFields()).get(key);
+                if (v == null || v.isBlank()) {
+                    count++;
+                    if (missing.size() < 3) missing.add(r.getEmail() != null ? r.getEmail() : r.getPhoneNumber());
+                }
+            }
+            if (count > 0) {
+                throw new IllegalArgumentException("The message uses {{" + key + "}} but " + count
+                        + " recipient(s) have no value for it, for example: " + String.join(", ", missing)
+                        + ". Add a column called " + key + " to the Excel/CSV and create the campaign again, or remove the variable.");
+            }
+        }
     }
 
     private static String normalizeEmail(String raw) {
@@ -491,6 +552,7 @@ public class CampaignRunService {
         if (recipientRepository.countByCampaign_Id(campaign.getId()) == 0) {
             throw new IllegalArgumentException("Add recipients before starting the campaign");
         }
+        assertVariablesFilled(campaign);
         if (isEmail) {
             if (personalFileService.hasFiles(campaign.getId())) {
                 PersonalFileService.MatchReport report = personalFileService.match(campaign, true);
