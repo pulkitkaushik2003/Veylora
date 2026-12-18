@@ -64,7 +64,7 @@ public class Campaign {
     private Integer selectedSimSlot;
 
     /** Text sent to every recipient of an SMS campaign. {{name}} and {{phone}} are filled in. */
-    @Column(length = 1000)
+    @Column(length = 10000)
     private String messageBody;
 
     /** Subject line of an EMAIL campaign. */
