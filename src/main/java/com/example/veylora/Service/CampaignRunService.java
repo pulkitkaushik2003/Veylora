@@ -94,8 +94,10 @@ public class CampaignRunService {
     @Transactional
     public Campaign setMessageBody(Long userId, Long campaignId, String messageBody) {
         Campaign campaign = campaignService.getCampaign(userId, campaignId);
-        if (messageBody != null && messageBody.length() > 1000) {
-            throw new IllegalArgumentException("Message text is too long (max 1000 characters)");
+        // An email can be long (up to 10000 characters, like the email table); SMS stays short.
+        int max = campaign.getType() == Campaign.CampaignType.EMAIL ? 10000 : 1000;
+        if (messageBody != null && messageBody.length() > max) {
+            throw new IllegalArgumentException("Message text is too long (max " + max + " characters)");
         }
         campaign.setMessageBody(messageBody == null || messageBody.isBlank() ? null : messageBody);
         return campaignRepository.save(campaign);
@@ -439,7 +441,7 @@ public class CampaignRunService {
     }
 
     private static final java.util.regex.Pattern VARIABLE = java.util.regex.Pattern.compile("\\{\\{\\s*([A-Za-z0-9_]+)\\s*}}");
-    private static final int MAX_FIELDS = 30;
+    private static final int MAX_FIELDS = 60;
 
     /** Fills {{name}}, {{email}}, {{phone}} and any extra column (for example {{enrollment_no}}). Unknown variables stay as written. */
     static String render(String template, CampaignRecipient recipient) {
@@ -466,11 +468,12 @@ public class CampaignRunService {
         StringBuilder sb = new StringBuilder();
         int count = 0;
         for (java.util.Map.Entry<String, String> e : fields.entrySet()) {
-            String key = e.getKey() == null ? "" : e.getKey().trim().toLowerCase().replaceAll("[^a-z0-9_]", "_");
+            // "Enrollment No." -> enrollment_no: runs of other characters become one underscore, none at the ends.
+            String key = e.getKey() == null ? "" : e.getKey().trim().toLowerCase().replaceAll("[^a-z0-9]+", "_").replaceAll("^_+|_+$", "");
             if (key.isEmpty() || key.length() > 40 || e.getValue() == null) continue;
-            if (++count > MAX_FIELDS) throw new IllegalArgumentException("At most " + MAX_FIELDS + " extra columns are allowed");
+            if (++count > MAX_FIELDS) break; // the sheet has more columns than we keep; the rest are ignored
             String value = e.getValue().replaceAll("[\\t\\r\\n]+", " ").trim();
-            if (value.length() > 500) throw new IllegalArgumentException("The value in column " + key + " is too long (max 500 characters)");
+            if (value.length() > 500) value = value.substring(0, 500); // long free-text columns are cut, not rejected
             if (sb.length() > 0) sb.append('\n');
             sb.append(key).append('\t').append(value);
         }
